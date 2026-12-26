@@ -3,6 +3,7 @@
 #include <WebServer.h>
 #include <time.h>
 #include <Preferences.h>
+#include <ESPmDNS.h>
 
 Preferences prefs;      // small storage that survives power off
 
@@ -378,7 +379,17 @@ void setup() {
   server.begin();
 }
 
+bool mdnsStarted = false;
+
 void loop() {
+  // start the name once WiFi is connected
+  if (!mdnsStarted && WiFi.status() == WL_CONNECTED) {
+    if (MDNS.begin("cyberwatch")) {
+      MDNS.addService("http", "tcp", 80);
+      mdnsStarted = true;
+    }
+  }
+
   server.handleClient();                      // answer the phone
 
   // print the address every 3 seconds
@@ -423,12 +434,16 @@ void loop() {
     }
 
     IPAddress ip = WiFi.localIP();
-    bool third = (millis() / 1500) % 2 == 0;  // swap every 1.5 s
-    int n = third ? ip[2] : ip[3];
+    unsigned long heldFor = millis() - rightSince;
+    unsigned long t = heldFor > 3000 ? heldFor - 3000 : 0;
+    if (t % 1500 > 1200) return;              // short blank between parts
+
+    int part = (t / 1500) % 4;                // 0, 1, 2, 3
+    int n = ip[part];
 
     showOn(1, DIGITS[n / 100]);
     showOn(2, DIGITS[(n / 10) % 10]);
-    showOn(3, DIGITS[n % 10] | (third ? 0x80 : 0x00));
+    showOn(3, DIGITS[n % 10] | (part < 3 ? 0x80 : 0x00));  // dot = more coming
     return;
   }
   rightSince = 0;                             // button released
